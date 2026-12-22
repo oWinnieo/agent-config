@@ -15,5 +15,6 @@
 ## 改动时注意
 
 - `remote/agent.py` 只用标准库（Hermes 分支可用 PyYAML），改动后必须跑 `npm run test:remote`。
+- 改动数据库表或数据文件的位置时，同步更新 `scripts/backup.py` 和恢复步骤。
 - 写入目标机器的配置必须经过 `oc_write`：备份、校验、原子替换。
 - 在真实 agent 上执行应用或回滚之前，先向用户确认。
