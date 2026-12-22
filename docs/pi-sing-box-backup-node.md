@@ -1,10 +1,10 @@
 # 树莓派 sing-box 增加备用节点并自动切换
 
-读者：在另一个会话里执行这项改造的人或 AI 助手。2026-12-22 由 Claude 整理，**尚未实施**。
+读者：在另一个会话里执行这项改造的人或 AI 助手。2026-12-22 由 Claude 整理，**已实施**，见下方说明。
 
-> **后续（2026-12-22）**：改为由后台页面的“网络代理节点”完成，不再需要按本文手工操作。出站结构与本文一致，节点名为“节点1”（原 `primary-vless`）、“节点2”、“自动”。站点另外启用了仅监听 `127.0.0.1:19090`、带随机密钥的 `clash_api`（用于免重启切换）和 `cache_file`（重启后记住手动选择）。正式配置**尚未改动**，等负责人在页面上添加节点。
+> **后续（2026-12-22）**：改为由后台页面的“网络代理节点”完成，不再需要按本文手工操作。出站结构与本文一致，节点名为“节点1”（原 `primary-vless`）、“节点2”、“自动”。站点另外启用了仅监听 `127.0.0.1:19090`、带随机密钥的 `clash_api`（用于免重启切换）和 `cache_file`（重启后记住手动选择）。2026-12-22 18:51 已在正式配置中添加节点2，并固定使用它。
 >
-> `/usr/local/sbin/openclaw-vpn-switch` 是旧的切换脚本，会用 `/etc/openclaw-vpn/profiles/` 里的旧配置整份覆盖，启用本功能后不要再用。
+> 旧的切换脚本 `openclaw-vpn-switch` 已删除。它会用 `/etc/openclaw-vpn/profiles/` 里的旧配置整份覆盖正式配置。
 
 ## 背景
 
@@ -95,3 +95,24 @@
 ## 记录
 
 在本仓库 `docs/progress/` 当天日志里记录：实施时间、备份文件名、校验和验收结果、是否演练过切换。不记录节点 UUID、公钥、short_id 或完整链接。
+
+## 保留的旧配置备份
+
+2026-12-22 删除了旧切换脚本 `/usr/local/sbin/openclaw-vpn-switch` 和指向它的链接 `/usr/local/bin/openclaw-vpn-switch`。它专用的目录 `/etc/openclaw-vpn/` 按负责人决定**先保留，未经负责人确认不要删除**。
+
+目录在树莓派上，权限 700，仅 root 可读。文件里有旧节点凭证，**内容不得复制到本仓库**，这里只记录清单：
+
+| 路径（`/etc/openclaw-vpn/` 下） | 说明 |
+|---|---|
+| `current` | 旧脚本的状态文件，内容为 `primary` |
+| `profiles/primary.json` | 旧的主节点整份配置，2026-07-20 |
+| `profiles/backup.json` | 旧的备用节点整份配置，2026-06-18 |
+| `backups/config.json.before-openclaw-vpn.20260618-114844` | 启用旧脚本前的配置 |
+| `backups/config.json.before-openclaw-vpn.20260618-114855` | 同上 |
+| `backups/config.json.before-switch.20260618-115229` | 旧脚本切换前的备份 |
+| `backups/config.json.before-subscription-change.20260720-153143` | 更换订阅前的正式配置 |
+| `backups/primary.json.before-subscription-change.20260720-153143` | 更换订阅前的主节点配置 |
+
+- 目前没有程序引用这个目录，旧节点是否仍可用没有测试过。
+- 不要用这些文件整份覆盖 `/etc/sing-box/config.json`，否则节点1、节点2 和站点的切换功能都会丢失。
+- 要撤回本次节点改动，用 `/etc/sing-box/config.json.bak-agent-config-20261222-185121`（添加节点2 之前的正式配置），步骤见上面的“回滚”。

@@ -426,9 +426,25 @@ def oc_rollback(p):
 
 # ---------- Hermes (read-only in this version) ----------
 
+def hermes_home():
+    return os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+
+
+def become_hermes():
+    """docker exec starts us as root. Routing and file access can differ per user, so act as the user Hermes runs as."""
+    try:
+        owner = os.stat(hermes_home())
+    except OSError:
+        return
+    if os.geteuid() == 0 and owner.st_uid != 0:
+        os.setgroups([])
+        os.setgid(owner.st_gid)
+        os.setuid(owner.st_uid)
+
+
 def hermes_status():
     import yaml
-    home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    home = hermes_home()
     try:
         with open(os.path.join(home, "config.yaml"), "rb") as f:
             raw = f.read()
@@ -753,6 +769,8 @@ def sb_change(p):
 
 def main(p):
     action, kind = p["action"], p["kind"]
+    if kind == "hermes":
+        become_hermes()
     if action.startswith("proxy_"):
         if kind != "openclaw":
             raise Fail("只支持 OpenClaw 所在的机器")

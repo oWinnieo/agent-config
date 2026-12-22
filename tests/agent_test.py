@@ -236,6 +236,24 @@ class OpenClaw(Base):
 LINK = "vless://new-uuid@203.0.113.2:443?encryption=none&flow=xtls-rprx-vision&security=reali\n  ty&sni=b.test&fp=chrome&pbk=PUB&sid=ab&type=tcp#x"
 
 
+class HermesUser(unittest.TestCase):
+    def drop(self, euid, owner):
+        calls = []
+        with mock.patch.object(agent.os, "geteuid", lambda: euid), \
+                mock.patch.object(agent.os, "stat", lambda p: mock.Mock(st_uid=owner, st_gid=owner)), \
+                mock.patch.object(agent.os, "setgroups", lambda g: calls.append(("groups", g))), \
+                mock.patch.object(agent.os, "setgid", lambda g: calls.append(("gid", g))), \
+                mock.patch.object(agent.os, "setuid", lambda u: calls.append(("uid", u))):
+            agent.become_hermes()
+        return calls
+
+    def test_root_becomes_the_owner_of_the_hermes_home(self):
+        self.assertEqual(self.drop(0, 10000), [("groups", []), ("gid", 10000), ("uid", 10000)])
+
+    def test_no_change_when_not_needed(self):
+        self.assertEqual(self.drop(0, 0) + self.drop(1000, 10000), [])
+
+
 class SingBox(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
