@@ -3,18 +3,21 @@
 ## 访问限制
 
 后台能登录 agent 所在的机器（其中 Hermes 服务器是 root 权限），因此**不开放任何端口**，只监听 `/opt/persist/agent-config/run/app.sock`。
-`/opt/persist/agent-config` 仅 root 可进入：
+没有域名，不经过 nginx。公网、Tailscale 网络、其他容器和 `rococo-root` 上的其他普通账号都连不上。
 
-- 没有域名，不经过 nginx。公网、Tailscale 网络、其他容器和 `rococo-root` 上的普通账号都连不上。
-- 只能由能以 root 登录 `rococo-root` 的电脑通过 SSH 隧道打开。目前约定只在项目所有者的 Mac 上使用。
-- 不要给容器加 `ports`。要开放给其他设备，先向用户确认。
-
-在 Mac 上打开：
+在项目所有者的 Mac 上打开（`~/.ssh/config` 里有 `Host agent-config`）：
 
 ```bash
-ssh -N -L 127.0.0.1:3121:/opt/persist/agent-config/run/app.sock rococo-root
-# 浏览器访问 http://localhost:3121
+ssh -N agent-config
+# 保持窗口打开，浏览器访问 http://localhost:3121
 ```
+
+- 使用专用账号 `agent-config-tunnel`，私钥只在这台 Mac 上。该账号没有 shell，不能执行命令，也不能发起任何网络连接。
+- 规则在 `/etc/ssh/sshd_config.d/30-agent-config-tunnel.conf`，公钥在 `/etc/ssh/authorized_keys.d/agent-config-tunnel`。
+- `AllowTcpForwarding no` 会连 socket 转发一起禁止，所以配置为 `local`，改由 `agent-config-tunnel-firewall.service`（规则在 `/etc/nftables-agent-config-tunnel.nft`）禁止该账号的网络连接。
+- 该账号通过 ACL 访问 socket：`setfacl -m u:agent-config-tunnel:x` 作用于 `/opt/persist/agent-config` 和 `run`，`run` 的默认 ACL 给新建的 socket 读写权限。
+- 能取得 `rococo-root` root 权限的人同样能访问后台。
+- 不要给容器加 `ports`，不要改成从 `rococo-oc-workplace` 访问（OpenClaw 能登录那里）。要开放给其他设备，先向用户确认。
 
 ## 服务器上的位置
 
@@ -27,7 +30,7 @@ ssh -N -L 127.0.0.1:3121:/opt/persist/agent-config/run/app.sock rococo-root
 | 后台专用 SSH 私钥 | `/opt/persist/agent-config/ssh/agent_config_ed25519`（容器内为 `/ssh/agent_config_ed25519`） |
 | socket | `/opt/persist/agent-config/run/app.sock` |
 
-`/opt/persist/agent-config` 属主 root、权限 700；其下的子目录和文件属主为 uid 10121（容器专用，不对应宿主机账号）。`MASTER_KEY` 和数据库必须一起备份，缺一个就无法解密已保存的 API Key。
+`/opt/persist/agent-config` 属主 root，除 root 外只有隧道账号可以穿过；其下的子目录和文件属主为 uid 10121（容器专用，不对应宿主机账号）。`MASTER_KEY` 和数据库必须一起备份，缺一个就无法解密已保存的 API Key。
 
 ## 更新
 
@@ -49,4 +52,4 @@ docker compose ps
 cd /opt/docker/agent-config && docker compose down
 ```
 
-如需彻底撤销后台的登录权限，从树莓派和 Hermes 服务器的 `authorized_keys` 中删除注释为 `agent-config` 的那一行。
+如需彻底撤销后台的登录权限，从树莓派和 Hermes 服务器的 `authorized_keys` 中删除注释为 `agent-config-prod` 的那一行。
