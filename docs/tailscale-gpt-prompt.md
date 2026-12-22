@@ -10,13 +10,13 @@ https://github.com/oc-workspace/agent-config/blob/main/docs/tailscale-authorizat
 这是私有仓库，如果看不到（404），需要先登录有权限的 GitHub 账号。
 
 两个一次性授权链接（不要发布或转发到别处）：
-1. 树莓派，设备名应为 winnie：
+1. 树莓派，设备名应为 <PI_DEVICE>：
 <树莓派授权链接>
-2. 服务器，设备名应为 rococo-root：
+2. 服务器，设备名应为 <PROD_HOST>：
 <服务器授权链接>
 
 要求：
-- Tailscale 必须选择 Sign in with GitHub，并使用 GitHub 账号 oWinnieo。如果当前是其他账号，先切换，不要直接点 Connect。
+- Tailscale 必须选择 Sign in with GitHub，并使用 GitHub 账号 <PROD_OWNER>。如果当前是其他账号，先切换，不要直接点 Connect。
 - 这两台设备是我本人的，我授权你为它们点击 Connect，并在设备列表里为它们点击 Disable key expiry。
 - 需要输入密码、两步验证或验证码时，停下来让我自己操作，不要向我索要密码。
 - 设备名对不上、链接失效或出现说明里没有的情况时，停下来告诉我页面上的原文。

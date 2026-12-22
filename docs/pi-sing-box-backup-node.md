@@ -8,9 +8,9 @@
 
 ## 背景
 
-- 树莓派 `winnie@winnie.local`（Debian 13，arm64）用 sing-box 1.13.7 作为唯一出口代理，系统服务名 `sing-box`，配置 `/etc/sing-box/config.json`，服务用户 `sing-box`，用 `sudo -n` 读写。
-- 2026-12-22 约 17:40–18:00，主节点（`primary-vless`，服务器 `38.146.29.221:443`）连接被重置或超时，Telegram、Kirara 等经过代理的连接全部失败；18:25 复查已恢复。`journalctl -u sing-box` 里有 `connection reset by peer` 和 `i/o timeout` 记录。
-- 负责人提供了一个新节点（VLESS + REALITY）。2026-12-22 用一个临时 sing-box 实例（独立端口，出站绑定 `wlan0`，未改正式配置）测过：dev.kirara.ing、kirara.ing、模型服务 api.maixun.icu、api.telegram.org、Google 都能通，首字节 0.8–3 秒，与主节点相当。
+- 树莓派 `<PI_USER>@<PI_HOST>`（Debian 13，arm64）用 sing-box 1.13.7 作为唯一出口代理，系统服务名 `sing-box`，配置 `/etc/sing-box/config.json`，服务用户 `sing-box`，用 `sudo -n` 读写。
+- 2026-12-22 约 17:40–18:00，主节点（`primary-vless`，服务器 `<NODE1_IP>:443`）连接被重置或超时，Telegram、`<SITE_A>` 等经过代理的连接全部失败；18:25 复查已恢复。`journalctl -u sing-box` 里有 `connection reset by peer` 和 `i/o timeout` 记录。
+- 负责人提供了一个新节点（VLESS + REALITY）。2026-12-22 用一个临时 sing-box 实例（独立端口，出站绑定 `wlan0`，未改正式配置）测过：`<SITE_A_DEV>`、`<SITE_A>`、模型服务 `<RELAY_HOST>`、api.telegram.org、Google 都能通，首字节 0.8–3 秒，与主节点相当。
 
 ## 目标
 
@@ -24,8 +24,8 @@
   - `tun`（`singtun0`，`auto_route` + `strict_route`）接管本机其他流量。
 - 出站：`selector` 标签 `proxy`（成员 `primary-vless`、`direct`，默认 `primary-vless`），`direct`，`primary-vless`。
 - 路由：UDP 53 直连，其余 `final: proxy`。DNS 只有 `local:223.5.5.5`。
-- 部分目标绕开 TUN：`/usr/local/sbin/groupdesk-control-route` 等脚本用 `ip rule`（优先级 8992–8996）让指定 IP 走主路由表。Kirara 服务器 `152.53.55.239` 也在其中（同一台服务器），所以 OpenClaw 连 Kirara 不经过代理节点。
-- OpenClaw Gateway 的 `NO_PROXY` 已含 `kirara.ing,.kirara.ing`（`~/.config/systemd/user/openclaw-gateway.service.d/proxy.conf`）。本次改造不涉及。
+- 部分目标绕开 TUN：`/usr/local/sbin/<ROUTE_SCRIPT>` 等脚本用 `ip rule`（优先级 8992–8996）让指定 IP 走主路由表。`<SITE_A>` 服务器 `<PROD_IP>` 也在其中（同一台服务器），所以 OpenClaw 连 `<SITE_A>` 不经过代理节点。
+- OpenClaw Gateway 的 `NO_PROXY` 已含 `<SITE_A>,.<SITE_A>`（`~/.config/systemd/user/openclaw-gateway.service.d/proxy.conf`）。本次改造不涉及。
 
 ## 节点信息与密钥
 
@@ -82,7 +82,7 @@
 
 ## 验收
 
-- 本机代理：`curl -x http://127.0.0.1:7890` 访问 `https://www.google.com/generate_204`（204）、`https://api.telegram.org/`（302）、`https://api.maixun.icu/v1/models`（401 表示连通）。
+- 本机代理：`curl -x http://127.0.0.1:7890` 访问 `https://www.google.com/generate_204`（204）、`https://api.telegram.org/`（302）、`https://<RELAY_HOST>/v1/models`（401 表示连通）。
 - TUN：不带代理参数直接 `curl https://www.google.com/generate_204` 返回 204。
 - 服务：`systemctl --user is-active openclaw-gateway telegram-openclaw-group-router` 都是 `active`；用 `openclaw agent --agent architect --message "回复：好"` 跑一轮，AI 能回复。
 - 自动切换演练（可选，需负责人同意）：临时把 `primary-vless` 的 `server_port` 改成一个不可用端口，`check` 后重启，确认几分钟内流量走 `backup-vless`（`journalctl -u sing-box` 里出站标签为 `backup-vless`），然后恢复原配置并重启。

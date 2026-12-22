@@ -26,7 +26,7 @@ const call = async (method: string, url: string, body?: unknown, headers: Record
   });
   return { status: r.status, body: await r.json() as any, cookie: r.headers.get('set-cookie') };
 };
-const agent = { name: 'pi', kind: 'openclaw', host: 'winnie.local', user: 'winnie' };
+const agent = { name: 'pi', kind: 'openclaw', host: 'pi.local', user: 'user' };
 const group = { name: 'g', protocol: 'openai-completions', baseUrl: 'https://relay.test', apiKey: KEY, models: ['m1'] };
 
 before(async () => {
@@ -142,8 +142,8 @@ test('base URLs follow OpenClaw conventions', () => {
 
 test('ssh arguments and error hints', () => {
   const args = sshArgs({ ...agent, id: 1, kind: 'hermes', port: 22, keyPath: '/k', container: 'h', inUse: [] }, '/kh');
-  assert.equal(args.at(-2), 'winnie@winnie.local');
+  assert.equal(args.at(-2), 'user@pi.local');
   assert.equal(args.at(-3), '--');
   assert.match(args.at(-1)!, /^docker exec -i h /);
-  assert.match(explainSsh('ssh: Could not resolve hostname winnie.local'), /Tailscale/);
+  assert.match(explainSsh('ssh: Could not resolve hostname pi.local'), /Tailscale/);
 });

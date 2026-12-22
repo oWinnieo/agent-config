@@ -5,7 +5,7 @@ import { Modal } from './forms.tsx';
 const AUTO = '自动';
 type Node = { name: string; type: string; server: string; port: number; sni: string | null };
 type Proxy = { installed: boolean; managed: boolean; running: boolean; mode: string | null; current: string | null; nodes: Node[] };
-type Delays = Record<string, { general: number | null; telegram: number | null; relay: number | null; mbps: number | null }>;
+type Delays = Record<string, { general: number | null; telegram: number | null; relay?: number | null; mbps: number | null }>;
 
 export function ProxyPanel({ agent }: { agent: Agent }) {
   const [proxy, setProxy] = useState<Proxy>();

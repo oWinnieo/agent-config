@@ -322,7 +322,8 @@ class SingBox(unittest.TestCase):
         self.add()
         with mock.patch.object(agent, "sb_api", lambda d, m, path, body=None: {"delay": 5, "now": "节点1"}), \
                 mock.patch.object(agent, "sb_download", lambda n: {"节点1": 0.04, "节点2": 8.2}[n["tag"]]):
-            r = agent.sb_test()["delays"]
+            r = agent.sb_test("https://relay.test/v1")["delays"]
+            self.assertNotIn("relay", agent.sb_test()["delays"]["节点1"])
         self.assertEqual(r["节点1"], {"general": 5, "telegram": 5, "relay": 5, "mbps": 0.04})
         self.assertEqual(r["节点2"]["mbps"], 8.2)
 
