@@ -11,9 +11,7 @@ https://github.com/oc-workspace/agent-config/blob/main/docs/tailscale-authorizat
 
 两个一次性授权链接（不要发布或转发到别处）：
 1. 树莓派，设备名应为 winnie：
-https://login.tailscale.com/a/gf3b73ac3a997dacd
 2. 服务器，设备名应为 rococo-root：
-https://login.tailscale.com/a/g5ac47e0bb85931ce
 
 要求：
 - Tailscale 必须选择 Sign in with GitHub，并使用 GitHub 账号 oWinnieo。如果当前是其他账号，先切换，不要直接点 Connect。
