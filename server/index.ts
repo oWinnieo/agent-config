@@ -26,7 +26,11 @@ const socket = process.env.SOCKET_PATH;
 if (socket) {
   // Production: no TCP port at all. The host directory holding the socket is root-only.
   fs.rmSync(socket, { force: true });
-  app.listen(socket, () => console.log('agent-config listening on ' + socket));
+  app.listen(socket, () => {
+    // The group bits are the ACL mask: without them the tunnel account's ACL entry has no effect.
+    fs.chmodSync(socket, 0o660);
+    console.log('agent-config listening on ' + socket);
+  });
 } else {
   const host = process.env.HOST || '127.0.0.1';
   const port = Number(process.env.PORT || 3121);

@@ -8,6 +8,7 @@
 - 推送：`source ~/.profile && oc-push "提交说明"`。推送前核对 `git status --short` 和 `git diff --check`。
 - 每天最后一次推送前更新 `docs/progress/YYYY-MM-DD.md` 和 `docs/progress/README.md`。
 - 生产发布在 `rococo-root` 上用 `oc-prod-*` 命令，先向用户确认。步骤见 `docs/deployment.md`，生产容器不得发布端口。
+- 开发机上不得存放生产的 `.env`、数据库或 SSH 私钥，OpenClaw 能登录开发机。
 - 代码、文档、日志、测试数据里不得出现真实 API Key。
 
 ## 改动时注意
