@@ -46,6 +46,10 @@ API Key 会写入目标机器的 `openclaw.json`（权限 600），这样新 Key
 
 **子 agent 单独指定了 `model` 时，不跟随默认模型**，应用时需要勾选它们。
 
+## 部署文档
+
+- [Tailscale 授权操作说明](docs/tailscale-authorization.md)
+
 ## 测试
 
 ```bash
