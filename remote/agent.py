@@ -483,7 +483,7 @@ SB_AUTO, SB_SELECTOR = "自动", "proxy"
 SB_TYPES = {"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic"}
 SB_CHECK_URL = "https://www.gstatic.com/generate_204"
 SB_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=2000000"
-SB_TARGETS = {"general": SB_CHECK_URL, "telegram": "https://api.telegram.org/", "relay": "https://api.maixun.icu/v1/models"}
+SB_TARGETS = {"general": SB_CHECK_URL, "telegram": "https://api.telegram.org/"}
 
 
 def sudo(*args):
@@ -554,17 +554,18 @@ def sb_live():
     return d
 
 
-def sb_test():
+def sb_test(relay=None):
     d = sb_live()
+    targets = dict(SB_TARGETS, relay=relay) if relay else SB_TARGETS
 
     def delay(job):
         node, target = job
-        q = urllib.parse.urlencode({"timeout": 8000, "url": SB_TARGETS[target]})
+        q = urllib.parse.urlencode({"timeout": 8000, "url": targets[target]})
         try:
             return sb_api(d, "GET", "/proxies/%s/delay?%s" % (urllib.parse.quote(node), q))["delay"]
         except Exception:
             return None
-    jobs = [(o["tag"], t) for o in sb_nodes(d) for t in SB_TARGETS]
+    jobs = [(o["tag"], t) for o in sb_nodes(d) for t in targets]
     with ThreadPoolExecutor(max_workers=4) as pool:
         times = list(pool.map(delay, jobs))
     out = {}
@@ -774,7 +775,7 @@ def main(p):
     if action.startswith("proxy_"):
         if kind != "openclaw":
             raise Fail("只支持 OpenClaw 所在的机器")
-        return {"proxy_status": sb_status, "proxy_test": sb_test, "proxy_switch": lambda: sb_switch(p["name"]),
+        return {"proxy_status": sb_status, "proxy_test": lambda: sb_test(p.get("relay")), "proxy_switch": lambda: sb_switch(p["name"]),
                 "proxy_change": lambda: sb_change(p)}[action]()
     if action == "status":
         return oc_status() if kind == "openclaw" else hermes_status()

@@ -178,7 +178,12 @@ export function createApp(o: { store: Store; remote: Remote; password: string; s
     z.object({ op: z.literal('remove'), name: nodeName }),
   ]);
   app.post('/api/agents/:id/proxy', async (req, res) => { res.json(await remote(agentOf(req), 'proxy_status')); });
-  app.post('/api/agents/:id/proxy/test', async (req, res) => { res.json(await remote(agentOf(req), 'proxy_test', {}, 240_000)); });
+  app.post('/api/agents/:id/proxy/test', async (req, res) => {
+    const agent = agentOf(req);
+    // Check the relay this agent really uses. Any HTTP answer counts, so no key is needed.
+    const relay = store.groups().find((g) => agent.inUse.includes(providerId(g.id)))?.baseUrl;
+    res.json(await remote(agent, 'proxy_test', { relay }, 240_000));
+  });
   app.post('/api/agents/:id/proxy/switch', async (req, res) => {
     res.json(await remote(agentOf(req), 'proxy_switch', z.object({ name: nodeName }).parse(req.body)));
   });

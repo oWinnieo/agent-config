@@ -22,7 +22,7 @@ npm run build && npm start
 服务只监听 `127.0.0.1:3121`。从自己的电脑访问：
 
 ```bash
-ssh -N -L 3121:127.0.0.1:3121 rococo-oc-workplace
+ssh -N -L 3121:127.0.0.1:3121 <DEV_HOST>
 # 浏览器打开 http://localhost:3121
 ```
 

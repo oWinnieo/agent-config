@@ -35,8 +35,8 @@ export function AgentForm({ agent, onClose, onSaved }: { agent?: Agent; onClose:
         <label>名称<input required value={f.name} onChange={set('name')} placeholder="树莓派 OpenClaw" /></label>
         <label>类型<select value={f.kind} onChange={set('kind')}><option value="openclaw">OpenClaw</option><option value="hermes">Hermes</option></select></label>
         <div className="row">
-          <label>用户名<input required value={f.user} onChange={set('user')} placeholder="winnie" /></label>
-          <label className="grow">主机<input required value={f.host} onChange={set('host')} placeholder="winnie.local 或 IP" /></label>
+          <label>用户名<input required value={f.user} onChange={set('user')} placeholder="user" /></label>
+          <label className="grow">主机<input required value={f.host} onChange={set('host')} placeholder="pi.local 或 IP" /></label>
           <label className="narrow">端口<input required inputMode="numeric" value={f.port} onChange={set('port')} /></label>
         </div>
         <label>私钥路径（可选，指后台所在机器上的路径）<input value={f.keyPath} onChange={set('keyPath')} placeholder="留空使用默认密钥" /></label>

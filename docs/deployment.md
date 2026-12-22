@@ -5,7 +5,7 @@
 ## 访问限制
 
 后台能登录 agent 所在的机器（其中 Hermes 服务器是 root 权限），因此**不开放任何端口**，只监听 `/opt/persist/agent-config/run/app.sock`。
-没有域名，不经过 nginx。公网、Tailscale 网络、其他容器和 `rococo-root` 上的其他普通账号都连不上。
+没有域名，不经过 nginx。公网、Tailscale 网络、其他容器和 `<PROD_HOST>` 上的其他普通账号都连不上。
 
 在项目所有者的 Mac 上打开（`~/.ssh/config` 里有 `Host agent-config`）：
 
@@ -14,12 +14,12 @@ ssh -N agent-config
 # 保持窗口打开，浏览器访问 http://localhost:3121
 ```
 
-- 使用专用账号 `agent-config-tunnel`，私钥只在这台 Mac 上。该账号没有 shell，不能执行命令，也不能发起任何网络连接。
-- 规则在 `/etc/ssh/sshd_config.d/30-agent-config-tunnel.conf`，公钥在 `/etc/ssh/authorized_keys.d/agent-config-tunnel`。
-- `AllowTcpForwarding no` 会连 socket 转发一起禁止，所以配置为 `local`，改由 `agent-config-tunnel-firewall.service`（规则在 `/etc/nftables-agent-config-tunnel.nft`）禁止该账号的网络连接。
-- 该账号通过 ACL 访问 socket：`setfacl -m u:agent-config-tunnel:x` 作用于 `/opt/persist/agent-config` 和 `run`，`run` 的默认 ACL 给新建的 socket 读写权限。
-- 能取得 `rococo-root` root 权限的人同样能访问后台。
-- 不要给容器加 `ports`，不要改成从 `rococo-oc-workplace` 访问（OpenClaw 能登录那里）。要开放给其他设备，先向用户确认。
+- 使用专用账号 `<TUNNEL_USER>`，私钥只在这台 Mac 上。该账号没有 shell，不能执行命令，也不能发起任何网络连接。
+- 规则在 `/etc/ssh/sshd_config.d/30-<TUNNEL_USER>.conf`，公钥在 `/etc/ssh/authorized_keys.d/<TUNNEL_USER>`。
+- `AllowTcpForwarding no` 会连 socket 转发一起禁止，所以配置为 `local`，改由 `<TUNNEL_USER>-firewall.service`（规则在 `/etc/nftables-<TUNNEL_USER>.nft`）禁止该账号的网络连接。
+- 该账号通过 ACL 访问 socket：`setfacl -m u:<TUNNEL_USER>:x` 作用于 `/opt/persist/agent-config` 和 `run`，`run` 的默认 ACL 给新建的 socket 读写权限。
+- 能取得 `<PROD_HOST>` root 权限的人同样能访问后台。
+- 不要给容器加 `ports`，不要改成从 `<DEV_HOST>` 访问（OpenClaw 能登录那里）。要开放给其他设备，先向用户确认。
 
 ## 服务器上的位置
 
@@ -36,7 +36,7 @@ ssh -N agent-config
 
 ## 更新
 
-1. 开发机推送后，在 `rococo-root` 的桥接目录执行 `oc-prod-release "Release YYYY-MM-DD"`，在 GitHub 上检查并合并 PR。
+1. 开发机推送后，在 `<PROD_HOST>` 的桥接目录执行 `oc-prod-release "Release YYYY-MM-DD"`，在 GitHub 上检查并合并 PR。
 2. 更新运行目录：
 
 ```bash
