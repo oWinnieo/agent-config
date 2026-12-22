@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { createApp } from './app.ts';
@@ -21,6 +22,13 @@ const dist = path.join(root, 'dist');
 app.use(express.static(dist));
 app.get('/{*any}', (_req, res) => { res.sendFile(path.join(dist, 'index.html')); });
 
-const host = process.env.HOST || '127.0.0.1';
-const port = Number(process.env.PORT || 3121);
-app.listen(port, host, () => console.log('agent-config listening on http://' + host + ':' + port));
+const socket = process.env.SOCKET_PATH;
+if (socket) {
+  // Production: no TCP port at all. The host directory holding the socket is root-only.
+  fs.rmSync(socket, { force: true });
+  app.listen(socket, () => console.log('agent-config listening on ' + socket));
+} else {
+  const host = process.env.HOST || '127.0.0.1';
+  const port = Number(process.env.PORT || 3121);
+  app.listen(port, host, () => console.log('agent-config listening on http://' + host + ':' + port));
+}
