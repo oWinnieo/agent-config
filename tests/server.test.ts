@@ -107,6 +107,17 @@ test('fallbacks may come from other groups and carry their own key', async () =>
   assert.equal((await call('POST', '/agents/1/preview', { ...plan, fallbacks: [{ groupId: 999, model: 'z' }] })).status, 404);
 });
 
+test('proxy node links are passed on but never stored', async () => {
+  respond = () => ({ installed: true });
+  const link = 'vless://secret-uuid@h.test:443?security=reality';
+  assert.equal((await call('POST', '/agents/1/proxy/change', { op: 'add', name: '节点2', link })).status, 200);
+  assert.deepEqual(calls.at(-1), { action: 'proxy_change', payload: { op: 'add', name: '节点2', link } });
+  assert.ok(!JSON.stringify([store.agents(), store.groups(), store.history(1)]).includes('secret-uuid'));
+  for (const bad of [{ op: 'add', name: '../x', link }, { op: 'add', name: 'a', link: '' }, { op: 'wipe', name: 'a' }]) {
+    assert.equal((await call('POST', '/agents/1/proxy/change', bad)).status, 400, JSON.stringify(bad));
+  }
+});
+
 test('remote failures are reported with their stage and recorded', async () => {
   respond = () => { throw new RemoteError('nope', 'ssh'); };
   const r = await call('POST', '/agents/1/apply', { groupId: 1, model: 'm1', targets: ['@default'], hash: 'a'.repeat(64) });

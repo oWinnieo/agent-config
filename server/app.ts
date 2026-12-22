@@ -171,6 +171,21 @@ export function createApp(o: { store: Store; remote: Remote; password: string; s
     res.json(r);
   });
 
+  // Proxy nodes live on the agent's machine. Links pass through to it and are never stored or logged here.
+  const nodeName = z.string().trim().regex(/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,29}$/u, '节点名称格式不正确');
+  const changeSchema = z.discriminatedUnion('op', [
+    z.object({ op: z.literal('add'), name: nodeName, link: z.string().trim().min(1, '请填写节点链接').max(4000) }),
+    z.object({ op: z.literal('remove'), name: nodeName }),
+  ]);
+  app.post('/api/agents/:id/proxy', async (req, res) => { res.json(await remote(agentOf(req), 'proxy_status')); });
+  app.post('/api/agents/:id/proxy/test', async (req, res) => { res.json(await remote(agentOf(req), 'proxy_test', {}, 240_000)); });
+  app.post('/api/agents/:id/proxy/switch', async (req, res) => {
+    res.json(await remote(agentOf(req), 'proxy_switch', z.object({ name: nodeName }).parse(req.body)));
+  });
+  app.post('/api/agents/:id/proxy/change', async (req, res) => {
+    res.json(await remote(agentOf(req), 'proxy_change', changeSchema.parse(req.body), 300_000));
+  });
+
   app.use('/api', () => { throw new HttpError(404, '接口不存在'); });
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);

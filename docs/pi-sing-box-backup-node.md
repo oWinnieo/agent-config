@@ -2,6 +2,10 @@
 
 读者：在另一个会话里执行这项改造的人或 AI 助手。2026-12-22 由 Claude 整理，**尚未实施**。
 
+> **后续（2026-12-22）**：改为由后台页面的“网络代理节点”完成，不再需要按本文手工操作。出站结构与本文一致，节点名为“节点1”（原 `primary-vless`）、“节点2”、“自动”。站点另外启用了仅监听 `127.0.0.1:19090`、带随机密钥的 `clash_api`（用于免重启切换）和 `cache_file`（重启后记住手动选择）。正式配置**尚未改动**，等负责人在页面上添加节点。
+>
+> `/usr/local/sbin/openclaw-vpn-switch` 是旧的切换脚本，会用 `/etc/openclaw-vpn/profiles/` 里的旧配置整份覆盖，启用本功能后不要再用。
+
 ## 背景
 
 - 树莓派 `winnie@winnie.local`（Debian 13，arm64）用 sing-box 1.13.7 作为唯一出口代理，系统服务名 `sing-box`，配置 `/etc/sing-box/config.json`，服务用户 `sing-box`，用 `sudo -n` 读写。

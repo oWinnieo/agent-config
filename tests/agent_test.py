@@ -1,5 +1,5 @@
 """Runs remote/agent.py against a throwaway OpenClaw home, a fake openclaw command and mock HTTP servers."""
-import importlib.util, json, os, stat, tempfile, threading, unittest
+import importlib.util, json, os, stat, subprocess, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -230,6 +230,127 @@ class OpenClaw(Base):
         self.assertEqual((r["ok"], r["rolledBack"]), (False, True))
         self.assertEqual(self.read()["agents"], dict(self.original["agents"], defaults=dict(
             self.original["agents"]["defaults"], models={"relay/good": {}, "ac-g1/good": {}})))
+
+
+
+LINK = "vless://new-uuid@203.0.113.2:443?encryption=none&flow=xtls-rprx-vision&security=reali\n  ty&sni=b.test&fp=chrome&pbk=PUB&sid=ab&type=tcp#x"
+
+
+class SingBox(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = os.path.join(tmp.name, "config.json")
+        self.original = {
+            "dns": {"final": "local"}, "inbounds": [{"type": "mixed", "listen_port": 7890}, {"type": "tun", "tag": "tun-in"}],
+            "outbounds": [{"type": "selector", "tag": "proxy", "outbounds": ["primary-vless", "direct"], "default": "primary-vless"},
+                          {"type": "direct", "tag": "direct"},
+                          {"type": "vless", "tag": "primary-vless", "server": "203.0.113.1", "server_port": 443, "uuid": "old-uuid",
+                           "tls": {"server_name": "a.test", "reality": {"public_key": "OLDPUB"}}}],
+            "route": {"rules": [{"port": 53, "outbound": "direct"}], "final": "proxy"}}
+        with open(self.file, "w") as f:
+            json.dump(self.original, f)
+        self.restarts, self.healthy, self.check = 0, [True], 0
+
+        def sudo(*a):
+            if a[0] == "systemctl":
+                self.restarts += a[1] == "restart"
+                return subprocess.CompletedProcess(a, 0, b"active\n")
+            if a[0] == "stat":
+                return subprocess.CompletedProcess(a, 0, b"root sing-box 640")
+            if a[0] == "install":
+                a = ("cp",) + a[-2:]
+            return subprocess.run(a, capture_output=True)
+        real_run = subprocess.run
+        run = lambda a, **k: subprocess.CompletedProcess(a, self.check) if a[0] == "sing-box" else real_run(a, **k)
+        for p in (mock.patch.object(agent, "SB_FILE", self.file), mock.patch.object(agent, "OC_HOME", tmp.name),
+                  mock.patch.object(agent, "sudo", sudo), mock.patch.object(agent.shutil, "which", lambda n: n),
+                  mock.patch.object(agent, "sb_probe_node", lambda n: self.probe), mock.patch.object(agent.subprocess, "run", run),
+                  mock.patch.object(agent, "sb_healthy", lambda d: self.healthy.pop(0) if len(self.healthy) > 1 else self.healthy[0]),
+                  mock.patch.object(agent, "sb_api", lambda d, m, path, body=None: {"now": "自动" if path.endswith("proxy") else "节点1"})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.probe = True
+
+    def read(self):
+        with open(self.file) as f:
+            return json.load(f)
+
+    def add(self, name="节点2"):
+        return agent.sb_change({"op": "add", "name": name, "link": LINK})
+
+    def assertUntouched(self):
+        self.assertEqual((self.read(), self.restarts), (self.original, 0))
+
+    def test_adding_a_node_enables_switching(self):
+        r = self.add()
+        d = self.read()
+        by = {o["tag"]: o for o in d["outbounds"]}
+        self.assertEqual(by["proxy"]["outbounds"], ["自动", "节点1", "节点2", "direct"])
+        self.assertEqual((by["proxy"]["default"], by["自动"]["outbounds"]), ("自动", ["节点1", "节点2"]))
+        self.assertEqual(dict(by["节点1"], tag="primary-vless"), self.original["outbounds"][2])
+        self.assertEqual((by["节点2"]["uuid"], by["节点2"]["tls"]["reality"]["public_key"]), ("new-uuid", "PUB"))
+        for k in ("dns", "inbounds", "route"):
+            self.assertEqual(d[k], self.original[k])
+        self.assertTrue(d["experimental"]["clash_api"]["external_controller"].startswith("127.0.0.1:"))
+        self.assertGreater(len(d["experimental"]["clash_api"]["secret"]), 30)
+        self.assertEqual((r["mode"], r["current"], self.restarts), ("自动", "节点1", 1))
+        for secret in ("old-uuid", "new-uuid", "PUB", d["experimental"]["clash_api"]["secret"]):
+            self.assertNotIn(secret, json.dumps(r))
+        with open(r["backup"]) as f:
+            self.assertEqual(json.load(f), self.original)
+
+    def test_speed_test_covers_every_node(self):
+        self.add()
+        with mock.patch.object(agent, "sb_api", lambda d, m, path, body=None: {"delay": 5, "now": "节点1"}), \
+                mock.patch.object(agent, "sb_download", lambda n: {"节点1": 0.04, "节点2": 8.2}[n["tag"]]):
+            r = agent.sb_test()["delays"]
+        self.assertEqual(r["节点1"], {"general": 5, "telegram": 5, "relay": 5, "mbps": 0.04})
+        self.assertEqual(r["节点2"]["mbps"], 8.2)
+
+    def test_remove(self):
+        self.add()
+        secret = self.read()["experimental"]
+        agent.sb_change({"op": "remove", "name": "节点1"})
+        d = self.read()
+        self.assertEqual([o["tag"] for o in agent.sb_nodes(d)], ["节点2"])
+        self.assertEqual(d["experimental"], secret)
+        with self.assertRaisesRegex(agent.Fail, "至少"):
+            agent.sb_change({"op": "remove", "name": "节点2"})
+        with self.assertRaisesRegex(agent.Fail, "没有这个节点"):
+            agent.sb_change({"op": "remove", "name": "direct"})
+
+    def test_bad_input_changes_nothing(self):
+        for link in ("ss://x", "vless://u@h:443?security=tls&sni=a&pbk=b", "vless://u@h:443?security=reality&sni=a", "vless://u@h:bad"):
+            with self.assertRaises(agent.Fail):
+                agent.sb_change({"op": "add", "name": "n", "link": link})
+        for name in ("自动", "proxy", "direct", "节点1"):
+            with self.assertRaisesRegex(agent.Fail, "已被使用"):
+                self.add(name)
+        self.assertUntouched()
+
+    def test_failed_probe_or_check_changes_nothing(self):
+        self.probe = False
+        with self.assertRaisesRegex(agent.Fail, "测试不通过"):
+            self.add()
+        self.probe, self.check = True, 1
+        with self.assertRaisesRegex(agent.Fail, "校验"):
+            self.add()
+        self.assertUntouched()
+
+    def test_original_is_restored_when_traffic_does_not_return(self):
+        self.healthy = [False, True]
+        with self.assertRaisesRegex(agent.Fail, "已恢复原配置，网络正常"):
+            self.add()
+        self.assertEqual((self.read(), self.restarts), (self.original, 2))
+
+    def test_unexpected_layout_is_left_alone(self):
+        self.original["route"]["rules"].append({"inbound": "x", "outbound": "primary-vless"})
+        with open(self.file, "w") as f:
+            json.dump(self.original, f)
+        with self.assertRaisesRegex(agent.Fail, "引用"):
+            self.add()
+        self.assertUntouched()
 
 
 if __name__ == "__main__":

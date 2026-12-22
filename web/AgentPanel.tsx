@@ -3,6 +3,7 @@ import { api, ApiError, messageOf, type Agent, type Group, type History, type St
 import { ApplyDialog } from './ApplyDialog.tsx';
 import { GroupForm, PROTOCOLS } from './forms.tsx';
 import { ModelTable } from './ModelTable.tsx';
+import { ProxyPanel } from './ProxyPanel.tsx';
 
 type Light = 'green' | 'yellow' | 'red' | 'grey';
 const Lamp = ({ color, label, text }: { color: Light; label: string; text: string }) => (
@@ -92,6 +93,7 @@ export function AgentPanel(p: { agent: Agent; groups: Group[]; reload: () => Pro
               onApply={(model, options) => setApplying({ group: g, model, options })} />}
           </section>
         ))}
+        {agent.kind === 'openclaw' && !agent.container && <ProxyPanel agent={agent} />}
         {history.length > 0 && <details className="card"><summary>操作记录</summary>
           <table><thead><tr><th>时间</th><th>配置</th><th>目标</th><th>结果</th><th /></tr></thead><tbody>
             {history.map((h) => <tr key={h.id}><td>{new Date(h.createdAt).toLocaleString()}</td><td>{h.groupName} / {h.model}</td><td>{h.targets.length} 个</td>
