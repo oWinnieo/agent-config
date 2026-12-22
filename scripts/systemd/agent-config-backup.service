@@ -1,0 +1,13 @@
+[Unit]
+Description=agent-config backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/docker/agent-config/scripts/backup.py
+TimeoutStartSec=5min
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/persist/_backups/agent-config /opt/persist/agent-config/data
