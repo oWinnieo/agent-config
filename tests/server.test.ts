@@ -95,6 +95,18 @@ test('apply records history and rollback uses the stored undo once', async () =>
   assert.equal((await call('POST', '/agents/1/rollback', { historyId: h.id })).status, 404);
 });
 
+test('fallbacks may come from other groups and carry their own key', async () => {
+  const other = (await call('POST', '/groups', { ...group, name: 'other', apiKey: 'sk-other-0123456789', baseUrl: 'https://other.test' })).body.id;
+  respond = () => ({ hash: 'a'.repeat(64), changes: [] });
+  const plan = { groupId: 1, model: 'm1', targets: ['@default'] };
+  assert.equal((await call('POST', '/agents/1/preview', { ...plan, fallbacks: [{ groupId: other, model: 'z' }] })).status, 200);
+  const sent = calls.at(-1)!.payload;
+  assert.deepEqual([sent.group.apiKey, sent.fallbacks[0].group.apiKey, sent.fallbacks[0].group.providerId], [KEY, 'sk-other-0123456789', 'ac-g' + other]);
+  await call('POST', '/agents/1/preview', plan);
+  assert.equal(calls.at(-1)!.payload.fallbacks, null);
+  assert.equal((await call('POST', '/agents/1/preview', { ...plan, fallbacks: [{ groupId: 999, model: 'z' }] })).status, 404);
+});
+
 test('remote failures are reported with their stage and recorded', async () => {
   respond = () => { throw new RemoteError('nope', 'ssh'); };
   const r = await call('POST', '/agents/1/apply', { groupId: 1, model: 'm1', targets: ['@default'], hash: 'a'.repeat(64) });

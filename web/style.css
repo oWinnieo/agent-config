@@ -28,6 +28,7 @@ table { width:100%; border-collapse:collapse; margin-top:10px; } th,td { text-al
 .models { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; overflow-x:auto; } summary { cursor:pointer; }
 label { display:grid; gap:4px; margin:10px 0; } .check { display:flex; align-items:center; gap:7px; margin:3px 0; } .row { display:flex; gap:10px; } .row label { min-width:0; } .row input { width:100%; } .grow { flex:1; } .narrow { width:80px; }
 .targets { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); max-height:200px; overflow:auto; } fieldset { border:1px solid var(--line); border-radius:6px; min-width:0; }
+fieldset + fieldset { margin-top:12px; } .fallback { display:grid; grid-template-columns:16px minmax(0,1fr) minmax(0,1.4fr) auto auto; gap:6px; align-items:center; margin:6px 0; } .fallback small { grid-column:2 / -1; }
 dialog { width:min(640px,94vw); max-height:90vh; overflow:auto; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; } dialog::backdrop { background:#0007; }
 dialog header,dialog footer { display:flex; justify-content:space-between; align-items:center; } dialog footer { justify-content:flex-end; gap:8px; margin-top:14px; }
 .login { width:min(340px,92vw); margin:18vh auto; display:grid; }

@@ -27,7 +27,8 @@ const groupSchema = z.object({
   models: z.array(model).max(500).default([]), note: z.string().trim().max(500).default(''),
 });
 const planSchema = z.object({
-  groupId: z.number().int(), model, fallbacks: z.array(model).max(10).nullable().default(null),
+  groupId: z.number().int(), model, // null keeps whatever fallbacks each target already has; an empty list removes them.
+  fallbacks: z.array(z.object({ groupId: z.number().int(), model })).max(5, '备用模型最多 5 个').nullable().default(null),
   targets: z.array(z.string().min(1).max(200)).min(1, '请至少选择一个目标').max(200),
 });
 
@@ -84,6 +85,10 @@ export function createApp(o: { store: Store; remote: Remote; password: string; s
     const g = store.groupSecret(groupId) ?? fail(404, '配置组不存在');
     return { name: g.name, wire: { protocol: g.protocol, baseUrl: g.baseUrl, apiKey: g.apiKey, providerId: providerId(g.id) } };
   };
+  const wirePlan = (p: z.infer<typeof planSchema>) => ({
+    ...p, group: secretOf(p.groupId).wire,
+    fallbacks: p.fallbacks && p.fallbacks.map((f) => ({ group: secretOf(f.groupId).wire, model: f.model })),
+  });
   const refresh = async (agent: ReturnType<typeof agentOf>) => {
     const status = await remote(agent, 'status');
     store.setInUse(agent.id, providersInUse(status));
@@ -137,15 +142,16 @@ export function createApp(o: { store: Store; remote: Remote; password: string; s
   });
   app.post('/api/agents/:id/preview', async (req, res) => {
     const p = planSchema.parse(req.body);
-    res.json(await remote(agentOf(req), 'preview', { ...p, group: secretOf(p.groupId).wire }));
+    res.json(await remote(agentOf(req), 'preview', wirePlan(p)));
   });
   app.post('/api/agents/:id/apply', async (req, res) => {
     const agent = agentOf(req);
     const p = planSchema.extend({ hash: z.string().regex(/^[0-9a-f]{64}$/) }).parse(req.body);
     const g = secretOf(p.groupId);
-    const record = { agentId: agent.id, groupName: g.name, model: p.model, targets: p.targets };
+    const chain = p.fallbacks?.length ? ' → ' + p.fallbacks.map((f) => secretOf(f.groupId).name + ' / ' + f.model).join(' → ') : '';
+    const record = { agentId: agent.id, groupName: g.name, model: p.model + chain, targets: p.targets };
     try {
-      const r = await remote(agent, 'apply', { ...p, group: g.wire }, 600_000);
+      const r = await remote(agent, 'apply', wirePlan(p), 600_000);
       const status = r.ok ? 'applied' : r.rolledBack ? 'rolled_back' : 'failed';
       store.addHistory({ ...record, status, message: r.error ?? '', backup: r.backup, undo: r.undo });
       await refresh(agent).catch(() => {});

@@ -233,19 +233,23 @@ def oc_slot(d, target):
     raise Fail("配置里没有这个 agent：" + target)
 
 
-def oc_plan(d, p):
-    """Return (new config, visible changes, undo list). The input is not modified."""
-    d, g, changes, undo = copy.deepcopy(d), p["group"], [], []
+def routes(p):
+    """The primary followed by the fallbacks, each with its own group, without repeats."""
+    out, seen = [], set()
+    for g, m in [(p["group"], p["model"])] + [(f["group"], f["model"]) for f in p.get("fallbacks") or []]:
+        if (g["providerId"], m) not in seen:
+            seen.add((g["providerId"], m))
+            out.append((g, m))
+    return out
+
+
+def upsert_provider(provs, g, wanted):
+    """Add or refresh the provider for one group. Returns a visible change, or None."""
     pid = g["providerId"]
-    provs = d.setdefault("models", {}).setdefault("providers", {})
-    wanted = [p["model"]] + [m for m in (p.get("fallbacks") or []) if m != p["model"]]
     old = provs.get(pid) or {}
     rows = {r["id"]: r for r in old.get("models") or []}
-    twin = None
-    for name, other in provs.items():
-        if name != pid and other.get("api") == g["protocol"] and (other.get("baseUrl") or "").rstrip("/") == g["baseUrl"]:
-            twin = other
-            break
+    twin = next((o for n, o in provs.items() if n != pid and o.get("api") == g["protocol"]
+                 and (o.get("baseUrl") or "").rstrip("/") == g["baseUrl"]), None)
     for m in wanted:
         if m not in rows:
             known = next((r for o in provs.values() if o.get("api") == g["protocol"]
@@ -261,25 +265,37 @@ def oc_plan(d, p):
         if "authHeader" in twin:
             new["authHeader"] = twin["authHeader"]
     provs[pid] = new
-    if new != old:
-        changes.append({"path": "models.providers." + pid, "before": "已存在，将更新" if old else "无",
-                        "after": "%s · %s · %s" % (g["baseUrl"], g["protocol"], ", ".join(rows))})
+    if new == old:
+        return None
+    return {"path": "models.providers." + pid, "before": "已存在，将更新" if old else "无",
+            "after": "%s · %s · %s" % (g["baseUrl"], g["protocol"], ", ".join(rows))}
+
+
+def oc_plan(d, p):
+    """Return (new config, visible changes, undo list). The input is not modified."""
+    d, undo = copy.deepcopy(d), []
+    provs = d.setdefault("models", {}).setdefault("providers", {})
+    chain = routes(p)
+    groups = {}
+    for g, m in chain:
+        groups.setdefault(g["providerId"], (g, []))[1].append(m)
+    changes = [c for c in (upsert_provider(provs, g, ms) for g, ms in groups.values()) if c]
+    refs = [g["providerId"] + "/" + m for g, m in chain]
     known_models = d.setdefault("agents", {}).setdefault("defaults", {}).get("models")
     if isinstance(known_models, dict):
-        for m in wanted:
-            known_models.setdefault(pid + "/" + m, {})
-    ref = lambda m: pid + "/" + m
+        for r in refs:
+            known_models.setdefault(r, {})
     show = lambda v: "继承默认" if not v else v if isinstance(v, str) else \
         str(v.get("primary")) + (" → " + " → ".join(v["fallbacks"]) if v.get("fallbacks") else "")
     for t in p["targets"]:
         slot = oc_slot(d, t)
         before = copy.deepcopy(slot.get("model"))
         if p.get("fallbacks") is not None:
-            after = {"primary": ref(p["model"]), "fallbacks": [ref(m) for m in wanted[1:]]}
+            after = {"primary": refs[0], "fallbacks": refs[1:]}
         elif isinstance(before, dict):
-            after = dict(before, primary=ref(p["model"]))
+            after = dict(before, primary=refs[0])
         else:
-            after = ref(p["model"])
+            after = refs[0]
         if before != after:
             slot["model"] = after
             undo.append({"target": t, "before": before, "after": after})
@@ -383,10 +399,11 @@ def oc_apply(p):
         new, changes, undo = oc_plan(d, p)
         if not changes:
             raise Fail("没有需要改动的内容")
-        for m in [p["model"]] + (p.get("fallbacks") or []):
-            t = probe(p["group"], m)
-            if not t["ok"]:
-                raise Fail("模型 %s 测试不通过，正式配置未改动：%s" % (m, t.get("error")))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            tests = list(pool.map(lambda r: probe(*r), routes(p)))
+        failed = ["%s（%s）" % (t["model"], t.get("error")) for t in tests if not t["ok"]]
+        if failed:
+            raise Fail("以下模型测试不通过，正式配置未改动：" + "；".join(failed))
         backup = oc_write(raw, new)
         out = {"ok": True, "backup": backup, "undo": undo, "rolledBack": False}
         if not wait_ready():
