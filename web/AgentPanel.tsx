@@ -101,7 +101,7 @@ export function AgentPanel(p: { agent: Agent; groups: Group[]; reload: () => Pro
       </>}
       {editing && <GroupForm group={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)}
         onSaved={() => { setEditing(undefined); void reload(); }} />}
-      {applying && status && <ApplyDialog agent={agent} status={status} {...applying} onClose={() => setApplying(undefined)}
+      {applying && status && <ApplyDialog agent={agent} status={status} groups={groups} {...applying} onClose={() => setApplying(undefined)}
         onDone={(ok, text) => { setApplying(undefined); setNotice({ ok, text }); void connect(); }} />}
     </>
   );

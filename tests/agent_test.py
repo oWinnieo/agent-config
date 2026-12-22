@@ -157,6 +157,34 @@ class OpenClaw(Base):
         for f in (self.file, r["backup"]):
             self.assertEqual(stat.S_IMODE(os.stat(f).st_mode), 0o600)
 
+    def test_fallbacks_from_other_groups(self):
+        other = dict(self.group(), providerId="ac-g2", apiKey="sk-second-group-key")
+        chain = [{"group": other, "model": "b"}, {"group": self.group(), "model": "c"},
+                 {"group": self.group(), "model": "good"}, {"group": other, "model": "b"}]
+        p = self.plan(fallbacks=chain)
+        self.assertNotIn("sk-second", json.dumps(agent.oc_preview(p)))
+        r = agent.oc_apply(p)
+        self.assertTrue(r["ok"], r)
+        d = self.read()
+        want = {"primary": "ac-g1/good", "fallbacks": ["ac-g2/b", "ac-g1/c"]}
+        self.assertEqual(d["agents"]["defaults"]["model"], want)
+        self.assertEqual(d["agents"]["list"][1]["model"], want)
+        self.assertEqual(d["agents"]["list"][2]["model"], "relay/good")
+        provs = d["models"]["providers"]
+        self.assertEqual([m["id"] for m in provs["ac-g1"]["models"]], ["good", "c"])
+        self.assertEqual((provs["ac-g2"]["apiKey"], [m["id"] for m in provs["ac-g2"]["models"]]), ("sk-second-group-key", ["b"]))
+        agent.oc_rollback({"undo": r["undo"]})
+        self.assertEqual(self.read()["agents"]["list"], self.original["agents"]["list"])
+
+    def test_empty_fallback_list_removes_them(self):
+        agent.oc_apply(self.plan(fallbacks=[]))
+        self.assertEqual(self.read()["agents"]["defaults"]["model"], {"primary": "ac-g1/good", "fallbacks": []})
+
+    def test_failing_fallback_blocks_the_write(self):
+        with self.assertRaisesRegex(agent.Fail, "gone"):
+            agent.oc_apply(self.plan(fallbacks=[{"group": self.group(), "model": "gone"}]))
+        self.assertUntouched()
+
     def test_rollback_keeps_later_unrelated_edits(self):
         undo = agent.oc_apply(self.plan())["undo"]
         d = self.read()

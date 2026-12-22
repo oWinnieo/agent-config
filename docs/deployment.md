@@ -1,5 +1,7 @@
 # 生产部署
 
+只部署 prod 一份，没有长期运行的 dev 站点（用户 2026-12-22 确认）。
+
 ## 访问限制
 
 后台能登录 agent 所在的机器（其中 Hermes 服务器是 root 权限），因此**不开放任何端口**，只监听 `/opt/persist/agent-config/run/app.sock`。
