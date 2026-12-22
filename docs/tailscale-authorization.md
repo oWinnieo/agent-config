@@ -13,7 +13,7 @@ agent-config 后台运行在服务器上，需要通过 Tailscale 连接家里�
 
 ## 开始之前
 
-- 两个一次性授权链接由项目所有者单独提供，**不写入本仓库**。链接必须以 `https://login.tailscale.com/a/` 开头，否则停止操作。
+- 两个一次性授权链接在项目所有者给你的[提示词](tailscale-gpt-prompt.md)里。链接必须以 `https://login.tailscale.com/a/` 开头，否则停止操作。
 - 必须用 **GitHub 账号 `oWinnieo`** 登录 Tailscale（选择 “Sign in with GitHub”）。树莓派原来就在这个账号的网络里。
 - 遇到输入密码、两步验证或验证码时，请项目所有者本人完成。不要索取、记录或复述密码和验证码。
 

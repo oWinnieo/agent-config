@@ -49,6 +49,7 @@ API Key 会写入目标机器的 `openclaw.json`（权限 600），这样新 Key
 ## 部署文档
 
 - [Tailscale 授权操作说明](docs/tailscale-authorization.md)
+- [给 GPT 的授权提示词](docs/tailscale-gpt-prompt.md)
 
 ## 测试
 
