@@ -1,0 +1,30 @@
+# 后台能登录 agent 所在的机器，因此只绑定宿主机的 127.0.0.1，
+# 不经过 nginx，也不绑定 docker 网关或 Tailscale 地址。访问方式见 docs/deployment.md。
+name: agent-config-prod
+
+services:
+  agent-config:
+    build: .
+    image: agent-config:prod
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3121"
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:3121:3121"
+    volumes:
+      - /opt/persist/agent-config/data:/data
+      - /opt/persist/agent-config/ssh/agent_config_ed25519:/home/node/.ssh/agent_config_ed25519:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3121/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

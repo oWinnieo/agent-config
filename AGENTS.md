@@ -7,7 +7,7 @@
 - 在开发机上原地修改，不在本机落草稿再上传。本机镜像只用 `git pull --ff-only` 同步。
 - 推送：`source ~/.profile && oc-push "提交说明"`。推送前核对 `git status --short` 和 `git diff --check`。
 - 每天最后一次推送前更新 `docs/progress/YYYY-MM-DD.md` 和 `docs/progress/README.md`。
-- 生产发布在 `rococo-root` 上用 `oc-prod-*` 命令，先向用户确认。
+- 生产发布在 `rococo-root` 上用 `oc-prod-*` 命令，先向用户确认。步骤见 `docs/deployment.md`，端口只能绑定 `127.0.0.1`。
 - 代码、文档、日志、测试数据里不得出现真实 API Key。
 
 ## 改动时注意
