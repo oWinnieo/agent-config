@@ -1,0 +1,17 @@
+# agent-config 开发规则
+
+遵循 [OpenClaw 开发与生产发布脚本说明](https://github.com/oc-workspace/openclaw-workspace/blob/main/openclaw-%E5%BC%80%E5%8F%91%E4%B8%8E%E7%94%9F%E4%BA%A7%E5%8F%91%E5%B8%83%E8%84%9A%E6%9C%AC%E8%AF%B4%E6%98%8E.md)
+和[服务器端原地开发与 AI Agent 远程编辑操作规范](https://github.com/oc-workspace/openclaw-workspace/blob/main/docs/server-side-agent-editing-standard.md)。
+
+- 开发机：`ssh rococo-oc-workplace`，目录 `/work/oc-projects/agent-config`，分支 `main`。
+- 在开发机上原地修改，不在本机落草稿再上传。本机镜像只用 `git pull --ff-only` 同步。
+- 推送：`source ~/.profile && oc-push "提交说明"`。推送前核对 `git status --short` 和 `git diff --check`。
+- 每天最后一次推送前更新 `docs/progress/YYYY-MM-DD.md` 和 `docs/progress/README.md`。
+- 生产发布在 `rococo-root` 上用 `oc-prod-*` 命令，先向用户确认。
+- 代码、文档、日志、测试数据里不得出现真实 API Key。
+
+## 改动时注意
+
+- `remote/agent.py` 只用标准库（Hermes 分支可用 PyYAML），改动后必须跑 `npm run test:remote`。
+- 写入目标机器的配置必须经过 `oc_write`：备份、校验、原子替换。
+- 在真实 agent 上执行应用或回滚之前，先向用户确认。
