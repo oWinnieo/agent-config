@@ -11,7 +11,9 @@ https://github.com/oc-workspace/agent-config/blob/main/docs/tailscale-authorizat
 
 两个一次性授权链接（不要发布或转发到别处）：
 1. 树莓派，设备名应为 winnie：
+<树莓派授权链接>
 2. 服务器，设备名应为 rococo-root：
+<服务器授权链接>
 
 要求：
 - Tailscale 必须选择 Sign in with GitHub，并使用 GitHub 账号 oWinnieo。如果当前是其他账号，先切换，不要直接点 Connect。
@@ -23,4 +25,4 @@ https://github.com/oc-workspace/agent-config/blob/main/docs/tailscale-authorizat
 完成后告诉我：两台设备是否都是 Connected、是否都已关闭密钥过期，以及它们的名称和 100. 开头的 IP。
 ```
 
-> 链接是一次性的，2026-12-22 生成，应项目所有者要求临时放在本私有仓库。授权完成后从本文件删除。
+> 2026-12-22 已完成授权，一次性链接已删除。需要重新授权时，在目标机器上执行 `sudo tailscale up` 取得新链接后填入。
