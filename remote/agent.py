@@ -2,8 +2,8 @@
 # The server prepends one line: PAYLOAD_B64 = "...". Nothing is installed remotely
 # and API keys never appear in a process argument list. Standard library only
 # (PyYAML is used for Hermes, which ships with it).
-import base64, copy, fcntl, hashlib, json, os, re, shutil, socket, subprocess, sys, time
-import urllib.error, urllib.request
+import base64, contextlib, copy, fcntl, hashlib, json, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile, time
+import urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 MARK = "@@AGENT_CONFIG@@"
@@ -459,8 +459,305 @@ def hermes_status():
             "default": {"primary": primary or None, "fallbacks": fallbacks}, "agents": []}
 
 
+# ---------- sing-box proxy nodes on the OpenClaw machine ----------
+# Node credentials live only in the machine's own sing-box config; they are never returned.
+
+SB_FILE = "/etc/sing-box/config.json"
+SB_AUTO, SB_SELECTOR = "自动", "proxy"
+SB_TYPES = {"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic"}
+SB_CHECK_URL = "https://www.gstatic.com/generate_204"
+SB_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=2000000"
+SB_TARGETS = {"general": SB_CHECK_URL, "telegram": "https://api.telegram.org/", "relay": "https://api.maixun.icu/v1/models"}
+
+
+def sudo(*args):
+    return subprocess.run(["sudo", "-n"] + list(args), capture_output=True, timeout=60)
+
+
+def must(r, what):
+    if r.returncode:
+        raise Fail(what + "失败")
+    return r
+
+
+def sb_read():
+    if not shutil.which("sing-box"):
+        return None, None
+    r = sudo("cat", SB_FILE)
+    if r.returncode:
+        raise Fail("读取 sing-box 配置失败，登录账号需要免密 sudo")
+    try:
+        return r.stdout, json.loads(r.stdout)
+    except ValueError:
+        raise Fail("sing-box 配置不是标准 JSON，不自动处理")
+
+
+def sb_nodes(d):
+    return [o for o in d.get("outbounds") or [] if o.get("type") in SB_TYPES]
+
+
+def sb_managed(d):
+    api = (d.get("experimental") or {}).get("clash_api") or {}
+    return bool(api.get("external_controller")) and any(o.get("tag") == SB_AUTO for o in d.get("outbounds") or [])
+
+
+def sb_api(d, method, path, body=None, timeout=15):
+    api = d["experimental"]["clash_api"]
+    req = urllib.request.Request("http://" + api["external_controller"] + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + (api.get("secret") or "")})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
+        text = r.read()
+    return json.loads(text) if text.strip() else None
+
+
+def sb_status(d=None):
+    if d is None:
+        d = sb_read()[1]
+    if d is None:
+        return {"installed": False}
+    out = {"installed": True, "managed": sb_managed(d), "mode": None, "current": None,
+           "running": sudo("systemctl", "is-active", "sing-box").stdout.strip() == b"active",
+           "nodes": [{"name": o["tag"], "type": o["type"], "server": o.get("server"), "port": o.get("server_port"),
+                      "sni": (o.get("tls") or {}).get("server_name")} for o in sb_nodes(d)]}
+    if not out["managed"]:
+        out["mode"] = out["current"] = next((o.get("default") for o in d["outbounds"] if o.get("tag") == SB_SELECTOR), None)
+    elif out["running"]:
+        try:
+            out["mode"] = sb_api(d, "GET", "/proxies/" + SB_SELECTOR)["now"]
+            out["current"] = sb_api(d, "GET", "/proxies/" + urllib.parse.quote(SB_AUTO))["now"] if out["mode"] == SB_AUTO else out["mode"]
+        except Exception:
+            out["running"] = False
+    return out
+
+
+def sb_live():
+    d = sb_read()[1]
+    if d is None or not sb_managed(d):
+        raise Fail("还没有启用节点切换")
+    return d
+
+
+def sb_test():
+    d = sb_live()
+
+    def delay(job):
+        node, target = job
+        q = urllib.parse.urlencode({"timeout": 8000, "url": SB_TARGETS[target]})
+        try:
+            return sb_api(d, "GET", "/proxies/%s/delay?%s" % (urllib.parse.quote(node), q))["delay"]
+        except Exception:
+            return None
+    jobs = [(o["tag"], t) for o in sb_nodes(d) for t in SB_TARGETS]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        times = list(pool.map(delay, jobs))
+    out = {}
+    for (node, target), ms in zip(jobs, times):
+        out.setdefault(node, {})[target] = ms
+    for o in sb_nodes(d):  # one at a time, they share the same uplink
+        out[o["tag"]]["mbps"] = sb_download(o)
+    return {"delays": out, "status": sb_status(d)}
+
+
+def sb_switch(name):
+    d = sb_live()
+    if name != SB_AUTO and name not in [o["tag"] for o in sb_nodes(d)]:
+        raise Fail("没有这个节点：" + name)
+    try:
+        sb_api(d, "PUT", "/proxies/" + SB_SELECTOR, {"name": name})
+        now = sb_api(d, "GET", "/proxies/" + SB_SELECTOR)["now"]
+    except Exception:
+        raise Fail("sing-box 没有响应，切换未完成")
+    if now != name:
+        raise Fail("切换没有生效")
+    return sb_status(d)
+
+
+def sb_parse_link(link, name):
+    try:
+        u = urllib.parse.urlsplit("".join(link.split()))
+        q = dict(urllib.parse.parse_qsl(u.query))
+        host, port, uuid = u.hostname, u.port, urllib.parse.unquote(u.username or "")
+    except ValueError:
+        raise Fail("节点链接格式不正确")
+    if u.scheme != "vless" or not host or not port or not uuid:
+        raise Fail("目前只支持 vless:// 链接")
+    if q.get("security") != "reality" or q.get("type", "tcp") not in ("tcp", "raw"):
+        raise Fail("目前只支持 REALITY + TCP 的节点")
+    if not q.get("pbk") or not q.get("sni"):
+        raise Fail("节点链接缺少 pbk 或 sni")
+    node = {"type": "vless", "tag": name, "server": host, "server_port": port, "uuid": uuid,
+            "tls": {"enabled": True, "server_name": q["sni"],
+                    "utls": {"enabled": True, "fingerprint": q.get("fp") or "chrome"},
+                    "reality": {"enabled": True, "public_key": q["pbk"], "short_id": q.get("sid", "")}}}
+    if q.get("flow"):
+        node["flow"] = q["flow"]
+    return node
+
+
+def sb_arrange(d):
+    """Rebuild the selector and the automatic group around the current nodes. Nothing else is touched."""
+    outs = d.get("outbounds") or []
+    selector = next((o for o in outs if o.get("tag") == SB_SELECTOR and o.get("type") == "selector"), None)
+    if not selector or (d.get("route") or {}).get("final") != SB_SELECTOR:
+        raise Fail("sing-box 配置结构和预期不同，不自动处理")
+    if not sb_managed(d):
+        rest = json.dumps([d.get("route"), d.get("dns"), d.get("inbounds")])
+        for i, o in enumerate(sb_nodes(d), 1):
+            if json.dumps(o["tag"]) in rest:
+                raise Fail("其他配置引用了节点 %s，不自动改名" % o["tag"])
+            o["tag"] = "节点%d" % i
+    names = [o["tag"] for o in sb_nodes(d)]
+    has_direct = any(o.get("tag") == "direct" for o in outs)
+    selector.update(outbounds=[SB_AUTO] + names + (["direct"] if has_direct else []), default=SB_AUTO)
+    auto = next((o for o in outs if o.get("tag") == SB_AUTO), None) or {
+        "type": "urltest", "tag": SB_AUTO, "url": SB_CHECK_URL, "interval": "3m", "tolerance": 300,
+        "interrupt_exist_connections": False}
+    auto["outbounds"] = names
+    d["outbounds"] = [selector, auto] + [o for o in outs if o is not selector and o is not auto]
+    exp = d.setdefault("experimental", {})
+    exp.setdefault("clash_api", {"external_controller": "127.0.0.1:19090", "secret": secrets.token_hex(24)})
+    exp.setdefault("cache_file", {"enabled": True})  # remembers a manual choice across restarts
+
+
+def through(port, tries, pause=2):
+    handler = urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port, "https": "http://127.0.0.1:%d" % port} if port else {})
+    for i in range(tries):
+        try:
+            with urllib.request.build_opener(handler).open(SB_CHECK_URL, timeout=8) as r:
+                if r.status == 204:
+                    return True
+        except Exception:
+            pass
+        if i < tries - 1:
+            time.sleep(pause)
+    return False
+
+
+@contextlib.contextmanager
+def sb_isolated(node):
+    """Run one node in a separate loopback-only sing-box and yield its proxy port. The live service is not involved."""
+    route = subprocess.run(["ip", "-4", "route", "show", "default", "table", "main"], capture_output=True, text=True).stdout
+    dev = re.search(r"\bdev (\S+)", route)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    extra = {"bind_interface": dev[1]} if dev else {}
+    cfg = {"log": {"disabled": True}, "inbounds": [{"type": "mixed", "listen": "127.0.0.1", "listen_port": port}],
+           "outbounds": [dict(node, **extra)]}
+    folder = tempfile.mkdtemp(prefix="agent-config-")
+    proc = None
+    try:
+        path = os.path.join(folder, "node.json")
+        private_write(path, json.dumps(cfg).encode())
+        proc = subprocess.Popen(["sing-box", "-D", folder, "-c", path, "run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        yield port
+    finally:
+        if proc:
+            proc.terminate()
+            proc.wait(10)
+        shutil.rmtree(folder)
+
+
+def sb_probe_node(node):
+    with sb_isolated(node) as port:
+        return through(port, 3)
+
+
+def sb_download(node, seconds=6):
+    """Download speed in Mbit/s. A node can answer quickly and still barely move data."""
+    with sb_isolated(node) as port:
+        proxy = "http://127.0.0.1:%d" % port
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        request = urllib.request.Request(SB_DOWNLOAD_URL, headers={"User-Agent": "curl/8"})
+        size, start = 0, time.monotonic()
+        try:
+            with opener.open(request, timeout=seconds) as r:
+                start = time.monotonic()
+                while time.monotonic() - start < seconds:
+                    chunk = r.read1(65536)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+        except Exception:
+            pass
+        return round(size * 8 / 1e6 / max(time.monotonic() - start, 0.001), 2) if size else None
+
+
+def sb_healthy(d):
+    """The service is up and traffic flows, both through the local proxy port and transparently."""
+    if sudo("systemctl", "is-active", "sing-box").stdout.strip() != b"active":
+        return False
+    port = next((i["listen_port"] for i in d.get("inbounds") or [] if i.get("type") == "mixed"), None)
+    return (not port or through(port, 6)) and through(None, 4)
+
+
+def sb_write(raw, new):
+    """Validate, back up, swap in, restart, verify. Restores the old config if traffic does not come back."""
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # finish even if the restart drops our SSH connection
+    owner, group, mode = must(sudo("stat", "-c", "%U %G %a", SB_FILE), "读取配置权限").stdout.decode().split()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = SB_FILE + ".bak-agent-config-" + stamp
+    incoming = SB_FILE + ".agent-config-new"  # sing-box loads every *.json in this folder, so avoid that suffix
+    folder = tempfile.mkdtemp(prefix="agent-config-")
+    try:
+        path = os.path.join(folder, "config.json")
+        private_write(path, (json.dumps(new, ensure_ascii=False, indent=2) + "\n").encode())
+        if subprocess.run(["sing-box", "check", "-c", path], capture_output=True, timeout=30).returncode:
+            raise Fail("新配置没有通过 sing-box 校验，正式配置未改动")
+        must(sudo("cp", "-p", SB_FILE, backup), "备份")
+        if sb_read()[0] != raw:
+            raise Fail("配置刚刚被其他程序改过，正式配置未改动")
+        must(sudo("install", "-o", owner, "-g", group, "-m", mode, path, incoming), "写入")
+        must(sudo("mv", incoming, SB_FILE), "写入")
+    finally:
+        shutil.rmtree(folder)
+    sudo("systemctl", "restart", "sing-box")
+    if sb_healthy(new):
+        return backup
+    sudo("cp", "-p", backup, incoming)
+    sudo("mv", incoming, SB_FILE)
+    sudo("systemctl", "restart", "sing-box")
+    raise Fail("新配置启动后网络不通，已恢复原配置，" + ("网络正常" if sb_healthy(json.loads(raw)) else "但网络仍不通，请检查树莓派"))
+
+
+def sb_change(p):
+    with Lock():
+        raw, d = sb_read()
+        if d is None:
+            raise Fail("这台机器没有安装 sing-box")
+        name = p.get("name")
+        sb_arrange(d)
+        if p["op"] == "add":
+            if name in [SB_AUTO] + [o.get("tag") for o in d["outbounds"]]:
+                raise Fail("名称已被使用：" + name)
+            node = sb_parse_link(p["link"], name)
+            for o in sb_nodes(d):
+                if (o.get("server"), o.get("server_port"), o.get("uuid")) == (node["server"], node["server_port"], node["uuid"]):
+                    raise Fail("这个节点已经存在：" + o["tag"])
+            if not sb_probe_node(node):
+                raise Fail("新节点测试不通过，正式配置未改动")
+            d["outbounds"].append(node)
+        else:
+            keep = [o for o in d["outbounds"] if o not in sb_nodes(d) or o["tag"] != name]
+            if len(keep) == len(d["outbounds"]):
+                raise Fail("没有这个节点：" + name)
+            d["outbounds"] = keep
+            if not sb_nodes(d):
+                raise Fail("至少要保留一个节点")
+        sb_arrange(d)
+        backup = sb_write(raw, d)
+        return dict(sb_status(d), backup=backup)
+
+
 def main(p):
     action, kind = p["action"], p["kind"]
+    if action.startswith("proxy_"):
+        if kind != "openclaw":
+            raise Fail("只支持 OpenClaw 所在的机器")
+        return {"proxy_status": sb_status, "proxy_test": sb_test, "proxy_switch": lambda: sb_switch(p["name"]),
+                "proxy_change": lambda: sb_change(p)}[action]()
     if action == "status":
         return oc_status() if kind == "openclaw" else hermes_status()
     if action == "models":
